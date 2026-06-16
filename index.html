@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maintenance + Inventory Tracker (with Edit)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #1e2a3a;
+            --secondary-color: #1abc9c;
+            --danger: #e74c3c;
+            --warning: #f39c12;
+            --success: #2ecc71;
+            --light: #f0f4f8;
+            --border: #dce4ec;
+            --shadow: 0 6px 20px rgba(0,0,0,0.06);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: #eef2f5; padding: 20px; }
+        .app-container { max-width: 1400px; margin: 0 auto; background: #fff; border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+        header { background: var(--primary-color); color: #fff; padding: 18px 28px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 4px solid var(--secondary-color); }
+        header h1 { font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+        .conn-status { font-size: 13px; background: rgba(255,255,255,0.08); padding: 5px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.15); }
+        .main-content { padding: 28px; }
+
+        .form-card { background: var(--light); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 30px; }
+        .form-card h3 { margin-bottom: 18px; color: var(--primary-color); font-size: 17px; border-left: 4px solid var(--secondary-color); padding-left: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .form-card h3 .edit-badge { font-size: 13px; background: var(--warning); color: #fff; padding: 4px 14px; border-radius: 30px; display: none; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+        .form-group { display: flex; flex-direction: column; gap: 4px; }
+        .form-group label { font-size: 12px; font-weight: 600; color: #5d6d7e; }
+        .form-group .balance-preview { font-size: 13px; background: #fff; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); color: var(--primary-color); font-weight: 600; }
+        input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; background: #fff; transition: 0.2s; }
+        input:focus, select:focus { outline: none; border-color: var(--secondary-color); box-shadow: 0 0 0 3px rgba(26, 188, 156, 0.2); }
+        .btn-submit { background: var(--secondary-color); color: #fff; border: none; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 8px; cursor: pointer; transition: 0.2s; width: 100%; margin-top: 18px; }
+        .btn-submit:hover { background: #16a085; transform: translateY(-1px); }
+        .btn-cancel-edit { background: #95a5a6; color: #fff; border: none; padding: 10px 20px; font-size: 14px; border-radius: 8px; cursor: pointer; margin-top: 10px; display: none; }
+        .btn-cancel-edit:hover { background: #7f8c8d; }
+
+        .table-card { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fff; }
+        /* Table Header styled slightly to position the share button elegantly */
+        .table-header { padding: 15px 20px; background: var(--light); border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th { background: var(--primary-color); color: #fff; padding: 12px 14px; text-align: left; white-space: nowrap; }
+        td { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+        tr:hover { background: #fafcfd; }
+
+        /* Share Button Style */
+        .btn-share { background: #27ae60; color: #fff; border: none; padding: 8px 16px; font-size: 13px; font-weight: 600; border-radius: 6px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; gap: 6px; }
+        .btn-share:hover { background: #219653; transform: translateY(-1px); }
+
+        .badge { display: inline-block; padding: 3px 10px; border-radius: 30px; font-size: 12px; font-weight: 600; }
+        .badge-high { background: #fadbd8; color: #c0392b; }
+        .badge-medium { background: #fdebd0; color: #e67e22; }
+        .badge-low { background: #d5f5e3; color: #27ae60; }
+        .badge-pending { background: #ebf5fb; color: #2980b9; }
+        .badge-progress { background: #fef9e7; color: #f39c12; }
+        .badge-done { background: #d5f5e3; color: #27ae60; }
+
+        .balance-cell { font-weight: 700; background: #e8f0fe; text-align: center; border-radius: 4px; }
+        .action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn-edit { background: none; border: none; color: #2980b9; cursor: pointer; font-weight: 600; font-size: 13px; }
+        .btn-edit:hover { text-decoration: underline; }
+        .btn-delete { background: none; border: none; color: var(--danger); cursor: pointer; font-weight: 600; font-size: 13px; }
+        .btn-delete:hover { text-decoration: underline; }
+
+        .empty-msg { text-align: center; color: #95a5a6; padding: 30px 0; font-style: italic; }
+
+        .toast { position: fixed; bottom: 25px; left: 50%; transform: translateX(-50%); background: #1e2a3a; color: #fff; padding: 12px 28px; border-radius: 40px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); display: none; z-index: 999; }
+        .toast.show { display: block; animation: fadeUp 0.3s ease; }
+        @keyframes fadeUp { from { opacity: 0; transform: translateX(-50%) translateY(20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+
+        @media (max-width: 768px) { body { padding: 10px; } .form-grid { grid-template-columns: 1fr; } header { flex-direction: column; text-align: center; } }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <header>
+        <h1>🛠️ Maintenance + Inventory Tracker (with Edit)</h1>
+        <div class="conn-status" id="statusBadge">⏳ Connecting Firebase...</div>
+    </header>
+
+    <div class="main-content">
+        <div class="form-card">
+            <h3>
+                📝 New Complaint & Material Entry
+                <span class="edit-badge" id="editBadge">✏️ Edit Mode</span>
+            </h3>
+            <form id="trackerForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Room No *</label>
+                        <input type="text" id="roomNo" placeholder="e.g. 102" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Task Description / Complaint *</label>
+                        <input type="text" id="taskComplaint" placeholder="e.g. AC Repair" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Material Name *</label>
+                        <input type="text" id="materialName" placeholder="e.g. Capacitor 45uf" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Total Material *</label>
+                        <input type="number" id="totalMaterial" placeholder="Pcs" required min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Used Material *</label>
+                        <input type="number" id="usedMaterial" placeholder="Pcs" required min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>📊 Balance (Total - Used)</label>
+                        <div class="balance-preview" id="liveBalance">0</div>
+                    </div>
+                    <div class="form-group">
+                        <label>Priority</label>
+                        <select id="priority">
+                            <option value="High">High</option>
+                            <option value="Medium" selected>Medium</option>
+                            <option value="Low">Low</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Status</label>
+                        <select id="status">
+                            <option value="Pending" selected>Pending</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Done">Done</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Due Date</label>
+                        <input type="date" id="dueDate" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Remarks</label>
+                        <input type="text" id="remarks" placeholder="Optional notes">
+                    </div>
+                </div>
+                <button type="submit" class="btn-submit" id="submitBtn">📥 Save to Database</button>
+                <button type="button" class="btn-cancel-edit" id="cancelEditBtn">❌ Cancel Edit</button>
+            </form>
+        </div>
+
+        <div class="table-card">
+            <div class="table-header">
+                <span>📊 Live Work Order & Stock Report</span>
+                <button type="button" class="btn-share" id="shareExcelBtn">📤 Share Report (Excel)</button>
+            </div>
+            <div class="table-wrap">
+                <table id="recordsTable">
+                    <thead>
+                        <tr>
+                            <th>Room</th>
+                            <th>Task</th>
+                            <th>Material</th>
+                            <th style="text-align:center;">Total</th>
+                            <th style="text-align:center;">Used</th>
+                            <th style="text-align:center; background:#2c3e50;">Balance</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                            <th>Due</th>
+                            <th>Remarks</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody">
+                        <tr><td colspan="11" class="empty-msg">⏳ Loading data...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script type="module">
+    // ==================== Your Firebase Config ====================
+    const firebaseConfig = {
+        apiKey: "AIzaSyAO0KQ1SiBbSn2zbEFCJB12G_gPyIkd4KQ",
+        authDomain: "livework-ab49e.firebaseapp.com",
+        databaseURL: "https://livework-ab49e-default-rtdb.firebaseio.com",
+        projectId: "livework-ab49e",
+        storageBucket: "livework-ab49e.firebasestorage.app",
+        messagingSenderId: "867860944613",
+        appId: "1:867860944613:web:5258ceb2d6b5c7500a260c",
+        measurementId: "G-DLZXNNFWJM"
+    };
+    // ==================================================================
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getDatabase, ref, push, set, onValue, remove, update } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+    const statusBadge = document.getElementById('statusBadge');
+    const tableBody = document.getElementById('tableBody');
+    const form = document.getElementById('trackerForm');
+    const toast = document.getElementById('toast');
+    const submitBtn = document.getElementById('submitBtn');
+    const cancelEditBtn = document.getElementById('cancelEditBtn');
+    const editBadge = document.getElementById('editBadge');
+    const shareExcelBtn = document.getElementById('shareExcelBtn');
+
+    // Live Balance Logic
+    const totalInput = document.getElementById('totalMaterial');
+    const usedInput = document.getElementById('usedMaterial');
+    const liveBalance = document.getElementById('liveBalance');
+
+    function updateLiveBalance() {
+        const total = parseFloat(totalInput.value) || 0;
+        const used = parseFloat(usedInput.value) || 0;
+        const bal = Math.max(0, total - used);
+        liveBalance.textContent = bal;
+    }
+    totalInput.addEventListener('input', updateLiveBalance);
+    usedInput.addEventListener('input', updateLiveBalance);
+
+    function showToast(msg, duration = 3000) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => toast.classList.remove('show'), duration);
+    }
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const dbRef = ref(db, 'maintenance_records');
+    statusBadge.innerHTML = "✅ Firebase: Live Connected";
+    statusBadge.style.background = "#27ae60";
+
+    let editingKey = null; // null means add mode
+
+    function resetFormToAddMode() {
+        editingKey = null;
+        submitBtn.textContent = '📥 Save to Database';
+        cancelEditBtn.style.display = 'none';
+        editBadge.style.display = 'none';
+        form.reset();
+        liveBalance.textContent = '0';
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        document.getElementById('dueDate').value = tomorrow.toISOString().split('T')[0];
+    }
+
+    function loadDataIntoForm(data, key) {
+        editingKey = key;
+        document.getElementById('roomNo').value = data.roomNo || '';
+        document.getElementById('taskComplaint').value = data.taskComplaint || '';
+        document.getElementById('materialName').value = data.materialName || '';
+        document.getElementById('totalMaterial').value = data.totalMaterial || 0;
+        document.getElementById('usedMaterial').value = data.usedMaterial || 0;
+        document.getElementById('priority').value = data.priority || 'Medium';
+        document.getElementById('status').value = data.status || 'Pending';
+        document.getElementById('dueDate').value = data.dueDate || '';
+        document.getElementById('remarks').value = data.remarks || '';
+        updateLiveBalance();
+
+        submitBtn.textContent = '🔄 Update Record';
+        cancelEditBtn.style.display = 'inline-block';
+        editBadge.style.display = 'inline-block';
+        document.querySelector('.form-card').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // Form Submit (Add / Update)
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+
+        const total = parseFloat(document.getElementById('totalMaterial').value);
+        const used = parseFloat(document.getElementById('usedMaterial').value);
+
+        if (used > total) {
+            showToast('❌ Used quantity cannot be greater than Total quantity!', 3500);
+            return;
+        }
+        if (total < 0 || used < 0) {
+            showToast('❌ Values cannot be negative.', 3000);
+            return;
+        }
+
+        const balance = total - used;
+        const data = {
+            roomNo: document.getElementById('roomNo').value.trim(),
+            taskComplaint: document.getElementById('taskComplaint').value.trim(),
+            materialName: document.getElementById('materialName').value.trim(),
+            totalMaterial: total,
+            usedMaterial: used,
+            balanceMaterial: balance,
+            priority: document.getElementById('priority').value,
+            status: document.getElementById('status').value,
+            dueDate: document.getElementById('dueDate').value,
+            remarks: document.getElementById('remarks').value.trim() || '-',
+            timestamp: Date.now()
+        };
+
+        if (editingKey) {
+            // Update
+            update(ref(db, 'maintenance_records/' + editingKey), data)
+                .then(() => {
+                    showToast('✅ Record updated successfully!', 2500);
+                    resetFormToAddMode();
+                })
+                .catch((err) => {
+                    showToast('❌ Update error: ' + err.message, 4000);
+                });
+        } else {
+            // Add
+            const newRef = push(dbRef);
+            set(newRef, data)
+                .then(() => {
+                    form.reset();
+                    liveBalance.textContent = '0';
+                    showToast('✅ Data saved successfully!', 2500);
+                    document.querySelector('.table-card').scrollIntoView({ behavior: 'smooth' });
+                    const tomorrow = new Date();
+                    tomorrow.setDate(tomorrow.getDate() + 1);
+                    document.getElementById('dueDate').value = tomorrow.toISOString().split('T')[0];
+                })
+                .catch((err) => {
+                    showToast('❌ Save error: ' + err.message, 4000);
+                });
+        }
+    });
+
+    cancelEditBtn.addEventListener('click', resetFormToAddMode);
+
+    // Real-time Data Load
+    onValue(dbRef, (snapshot) => {
+        tableBody.innerHTML = '';
+        const data = snapshot.val();
+
+        if (!data) {
+            tableBody.innerHTML = `<tr><td colspan="11" class="empty-msg">📭 No records added yet.</td></tr>`;
+            return;
+        }
+
+        const keys = Object.keys(data).reverse();
+        let html = '';
+        keys.forEach((key) => {
+            const row = data[key];
+            const pClass = row.priority.toLowerCase();
+            let sClass = row.status === 'In Progress' ? 'progress' : row.status.toLowerCase();
+            
+            html += `
+                <tr>
+                    <td>${row.roomNo}</td>
+                    <td>${row.taskComplaint}</td>
+                    <td>${row.materialName}</td>
+                    <td style="text-align:center;">${row.totalMaterial}</td>
+                    <td style="text-align:center;">${row.usedMaterial}</td>
+                    <td class="balance-cell">${row.balanceMaterial}</td>
+                    <td><span class="badge badge-${pClass}">${row.priority}</span></td>
+                    <td><span class="badge badge-${sClass}">${row.status}</span></td>
+                    <td>${row.dueDate}</td>
+                    <td>${row.remarks}</td>
+                    <td>
+                        <div class="action-buttons">
+                            <button class="btn-edit" data-key="${key}">Edit</button>
+                            <button class="btn-delete" data-key="${key}">Delete</button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+        tableBody.innerHTML = html;
+
+        document.querySelectorAll('.btn-edit').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const key = e.target.dataset.key;
+                const record = data[key];
+                if (record) loadDataIntoForm(record, key);
+            });
+        });
+
+        document.querySelectorAll('.btn-delete').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const key = e.target.dataset.key;
+                if (confirm('Are you sure you want to permanently delete this record?')) {
+                    remove(ref(db, 'maintenance_records/' + key))
+                        .then(() => showToast('🗑️ Record deleted.', 2000))
+                        .catch(err => showToast('❌ Delete error: ' + err.message, 3000));
+                }
+            });
+        });
+    });
+
+    // Excel Share Logic (Saves data directly into Excel clean sheet)
+    shareExcelBtn.addEventListener('click', () => {
+        const table = document.getElementById('record
